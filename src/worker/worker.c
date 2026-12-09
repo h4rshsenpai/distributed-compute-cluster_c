@@ -841,6 +841,7 @@ static void start_drain(struct WorkerState *w, const char *how) {
 static void handle_command(struct WorkerState *w, char *line) {
   char *cmd = strtok(line, " \t\r\n");
   if (cmd == NULL) {
+    log_show_prompt();
     return;
   }
   if (strcmp(cmd, "drain") == 0) {
@@ -848,6 +849,7 @@ static void handle_command(struct WorkerState *w, char *line) {
   } else if (strcmp(cmd, "help") == 0) {
     printf("commands:\n  drain   finish running jobs, then leave the cluster (also Ctrl+C)\n");
     fflush(stdout);
+    log_show_prompt();
   } else {
     log_line(NULL, "Unknown command '%s' (try: drain)", cmd);
   }
@@ -886,6 +888,10 @@ static void read_stdin(struct WorkerState *w) {
 
 static enum SessionEnd run_session(struct WorkerState *w) {
   log_line(NULL, "Heartbeat active. Waiting for jobs...");
+  if (w->stdin_open && isatty(STDIN_FILENO)) {
+    log_line(NULL, "Type 'drain' to exit gracefully.");
+    log_set_prompt("worker> ");
+  }
   send_cache_inventory(w);
   uint64_t next_heartbeat = 0;
 
@@ -895,6 +901,7 @@ static enum SessionEnd run_session(struct WorkerState *w) {
       start_drain(w, "by Ctrl+C");
     }
     if (w->draining && job_runner_active_count() == 0) {
+      log_set_prompt(NULL);
       log_line(NULL, "Drain complete (0 active jobs). Exiting gracefully.");
       return SESSION_EXIT;
     }
@@ -989,6 +996,7 @@ int main(int argc, char **argv) {
 
   for (;;) {
     enum SessionEnd end = run_session(&w);
+    log_set_prompt(NULL); // stdin isn't read until the next session
     if (end == SESSION_EXIT) {
       break;
     }
